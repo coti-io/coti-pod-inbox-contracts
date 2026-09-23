@@ -82,7 +82,8 @@ Break-even remote gas from local wei is `N = W · P_L / (P_R · g_R)`. Without s
 
 - Do **not** bury cross-chain gas-price skew only in `gasPerByte` — use mul/div so size pricing stays honest.
 - Inverse (`* div / mul`, ceil) in `calculateTwoWayFeeRequiredInLocalToken` so UI prepaid estimates match submit.
-- `maxExecutionGas` still caps post-skew budgets; constant-fee legs keep `maxExecutionGas >= constantFee`.
+- That cap is applied **before** the ceil. Send stores the floored inverse, so a quote within `gasPriceMul` of `maxExecutionGas` can still revert `FeeGasTooHigh`. Do not quote execution gas that close to the cap. Shipped constant leg is 20M under a 25M cap, far from this edge.
+- `maxExecutionGas` still caps post-skew budgets; constant-fee legs keep `maxExecutionGas > constantFee`.
 - Estimator stipend uses prepaid `targetFee` **as-is** — do not re-apply mul/div (would double-count).
 - PEI deploy refuses remote `mul == div` on non-Hardhat chains unless `allowGasPriceSkewOneToOne` is set.
 

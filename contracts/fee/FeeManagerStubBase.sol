@@ -144,6 +144,8 @@ abstract contract FeeManagerStubBase is ModuleCallBase {
 
     /// @notice Rough local-token wei cost at `gasPrice` for a two-way send (PoD / UI / {PodERC20.estimateFee}).
     /// @dev Same math as {InboxFeeQuoter}; lean view on Inbox (views cannot DELEGATECALL {FeeManager}).
+    ///      Caps `minFee + exec` before the ceil skew/price steps. Send floors the wei back, so a quote
+    ///      within `gasPriceMul` of `maxExecutionGas` can still revert `FeeGasTooHigh`. Stay that far under the cap.
     function calculateTwoWayFeeRequiredInLocalToken(
         uint256 remoteMethodCallSize,
         uint256 callBackMethodCallSize,

@@ -285,8 +285,9 @@ export const MEASURED_INGEST_GAS_PER_BYTE = 800n;
 
 /**
  * Destination execution gas-units priced into constant-fee floors (deploy schedule).
- * Distinct from `FeeConfig.maxExecutionGas`, which must stay ≥ `constantFee` on-chain and is typically
- * set equal to the chosen flat fee after the floor is applied.
+ * Distinct from `FeeConfig.maxExecutionGas`, which must stay **strictly greater than** `constantFee`
+ * on-chain (`FeeManager` rejects `maxExecutionGas <= constantFee`). Shipped templates use headroom
+ * below the protocol ceiling (e.g. `constantFee=20M`, `maxExecutionGas=25M`).
  */
 export const CONSTANT_FEE_PRICED_EXECUTION_GAS = 12_000_000n;
 
@@ -327,7 +328,7 @@ export const assertConstantFeeCoversWorstCase = (fee: FeeConfigTuple, label = "F
       `${label}: constantFee ${fee.constantFee} < worst-case floor ${floor} ` +
         `(pricedExecution=${CONSTANT_FEE_PRICED_EXECUTION_GAS} + ` +
         `maxMethodCallBytes=${fee.maxMethodCallBytes} * ingestGasPerByte=${MEASURED_INGEST_GAS_PER_BYTE}). ` +
-        `Raise constantFee and set maxExecutionGas ≥ constantFee.`
+        `Raise constantFee and set maxExecutionGas > constantFee.`
     );
   }
 };

@@ -23,6 +23,8 @@ contract InboxFeeQuoter {
     error FeeGasTooHigh(uint256 feeGas, uint256 maxGas);
 
     /// @notice Rough local-token wei cost at `gasPrice` for a two-way send.
+    /// @dev Caps remote `minFee + exec` before ceil. Send floors that wei back into gas units, so a quote
+    ///      within `gasPriceMul` of `maxExecutionGas` can still sit one step over the cap.
     function calculateTwoWayFeeRequiredInLocalToken(
         FeeConfig calldata localMin,
         FeeConfig calldata remoteMin,
