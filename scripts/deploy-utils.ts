@@ -10,6 +10,10 @@ import {
   type InboxArtifact,
 } from "./createx.js";
 import { MANUAL_USD_PEG_18, usdcUnderlyingForChain } from "./oracle-pegs.js";
+import {
+  parseRequestIdVersion,
+  type DeployedInboxVersion,
+} from "./request-id-version.js";
 
 /** Etherscan requires the full solc commit suffix; Hardhat build-info may omit it. */
 export const patchBuildInfoSolcLongVersion = (longVersion = "0.8.28+commit.7893614a") => {
@@ -112,6 +116,10 @@ export type FeeConfigJson = {
 };
 
 type DeployConfig = {
+  /** Generation byte passed to Inbox.init. Bump it whenever `inboxSalt.label` changes. */
+  requestIdVersion?: number | string;
+  /** Written by the deploy scripts after a successful deploy. The bump check reads this. */
+  deployedInbox?: { saltLabel?: string; requestIdVersion?: number };
   inboxSalt?: { label?: string; [key: string]: unknown };
   mpcAbiCodecSalt?: { label?: string; [key: string]: unknown };
   feeManagerSalt?: { label?: string; [key: string]: unknown };
@@ -821,6 +829,12 @@ export const deployDeterministicInbox = async (params: {
   reEncodeSaltLabel?: string;
   /** From deployConfig (`feeManagerSalt.label`). Required — FeeManager is deployed on every chain. */
   feeManagerSaltLabel: string;
+  /** `deployConfig.requestIdVersion`. */
+  requestIdVersion: number;
+  /** `deployConfig.deployedInbox`, or null on the first recorded deploy. */
+  deployedInbox?: DeployedInboxVersion | null;
+  /** `deployConfig.chains[thisChain].inbox`, when set. */
+  previousInbox?: Address;
 }): Promise<
   DeployInboxDeterministicResult & {
     inbox: any;
@@ -906,6 +920,9 @@ export const deployDeterministicInbox = async (params: {
     saltLabel: params.saltLabel,
     mpcAbiReEncode,
     feeManager,
+    requestIdVersion: params.requestIdVersion,
+    deployedInbox: params.deployedInbox,
+    previousInbox: params.previousInbox,
   });
   const inbox = await params.viem.getContractAt("Inbox", result.address, {
     client: { public: params.publicClient, wallet: params.walletClient },
@@ -916,6 +933,13 @@ export const deployDeterministicInbox = async (params: {
   if (owner.toLowerCase() === PLACEHOLDER_OWNER) {
     throw new Error(
       `Inbox at ${result.address} still has placeholder owner address(1); atomic init did not transfer ownership`
+    );
+  }
+  const onChainVersion = Number(await inbox.read.REQUEST_ID_VERSION());
+  if (onChainVersion !== params.requestIdVersion) {
+    throw new Error(
+      `Inbox ${result.address} request id version is ${onChainVersion}, ` +
+        `deployConfig.requestIdVersion is ${params.requestIdVersion}.`
     );
   }
   if (!result.alreadyDeployed && owner.toLowerCase() !== deployer.toLowerCase()) {
@@ -991,6 +1015,31 @@ export const requireSaltLabel = (params: {
   throw new Error(
     `${params.configPath} (or env ${params.envKey}) is required — salt labels live in deployConfig, not code`
   );
+};
+
+export const requestIdVersionFromConfig = (config: DeployConfig): number =>
+  parseRequestIdVersion(config.requestIdVersion);
+
+export const deployedInboxFromConfig = (config: DeployConfig): DeployedInboxVersion | null => {
+  const saltLabel = config.deployedInbox?.saltLabel?.trim();
+  const version = config.deployedInbox?.requestIdVersion;
+  if (!saltLabel || version === undefined) return null;
+  return { saltLabel, requestIdVersion: parseRequestIdVersion(version) };
+};
+
+/** This chain's recorded inbox, if the config has a full address. */
+export const previousInboxFromConfig = (config: DeployConfig, chainId: number): Address | undefined => {
+  const raw = config.chains?.[String(chainId)]?.inbox?.trim();
+  if (!raw || !raw.startsWith("0x") || raw.length !== 42) return undefined;
+  return getAddress(raw);
+};
+
+export const rememberDeployedInbox = (
+  config: DeployConfig,
+  saltLabel: string,
+  requestIdVersion: number
+): void => {
+  config.deployedInbox = { saltLabel, requestIdVersion };
 };
 
 export const readDeployConfig = async (): Promise<DeployConfig> => {

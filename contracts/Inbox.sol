@@ -5,9 +5,9 @@ import "./InboxMiner.sol";
 
 /// @title Inbox
 /// @notice Production inbox: combines {InboxMiner} routing with {MinerBase} access control.
-/// @dev The constructor takes no arguments so the creation bytecode is identical on every
-/// chain, enabling a single deterministic address via CreateX `deployCreate3AndInit`.
-/// `chainId` and the real owner are configured once through {init}.
+/// @dev The constructor takes the request-id version. The deploy script passes the same value on
+/// every chain, so the creation bytecode stays identical across a lane and CreateX still yields
+/// one address. `chainId` and the real owner are configured once through {init}.
 /// Split deploy-then-initialize is unsafe; use CreateX `deployCreate3AndInit` or an equivalent atomic path.
 /// One-shot init is `{_initInboxBase}`'s `_initialized` plus `{_initDeployer}` — not OZ {Initializable}
 /// (saves create-size; this contract *is* the live instance, not a proxy implementation).
@@ -21,7 +21,9 @@ contract Inbox is InboxMiner {
 
     /// @dev Placeholder owner until {init}; fixed address keeps creation bytecode identical on every chain.
     ///      After atomic init, owner must be the intended admin (deploy scripts assert `owner() != address(1)`).
-    constructor() Ownable(address(1)) {
+    /// @param requestIdVersion_ Generation byte for request ids. The deploy script supplies it and
+    /// refuses a new salt that reuses the previous deployment's value. Tests pass 1.
+    constructor(uint8 requestIdVersion_) InboxBase(requestIdVersion_) Ownable(address(1)) {
         _initDeployer = msg.sender;
     }
 

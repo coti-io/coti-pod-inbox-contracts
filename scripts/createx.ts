@@ -11,6 +11,7 @@ import {
   type PublicClient,
   type WalletClient,
 } from "viem";
+import { assertRequestIdVersionBump, type DeployedInboxVersion } from "./request-id-version.js";
 
 /**
  * Canonical CreateX factory, deployed at the same address on every supported chain
@@ -125,6 +126,41 @@ export const isContractDeployed = async (
   return Boolean(code && code !== "0x");
 };
 
+const REQUEST_ID_VERSION_ABI = [
+  {
+    type: "function",
+    name: "REQUEST_ID_VERSION",
+    stateMutability: "view",
+    inputs: [],
+    outputs: [{ name: "", type: "uint8" }],
+  },
+] as const;
+
+/** Append the request-id version. Same value on every chain keeps CreateX bytecode identical. */
+export const inboxCreationBytecode = (bytecode: Hex, requestIdVersion: number): Hex =>
+  concatHex([bytecode, encodeAbiParameters([{ type: "uint8" }], [requestIdVersion])]);
+
+/** On-chain generation byte, or null when `address` has no code. */
+export const readRequestIdVersion = async (
+  publicClient: PublicClient,
+  address: Address
+): Promise<number | null> => {
+  if (!(await isContractDeployed(publicClient, address))) return null;
+  try {
+    const version = await publicClient.readContract({
+      address,
+      abi: REQUEST_ID_VERSION_ABI,
+      functionName: "REQUEST_ID_VERSION",
+    });
+    return Number(version);
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error);
+    throw new Error(
+      `Inbox ${address} has code but REQUEST_ID_VERSION() failed. It is not this Inbox. ${detail}`
+    );
+  }
+};
+
 /** True if CreateX itself is deployed on the connected chain (read-only). */
 export const isCreateXAvailable = async (publicClient: PublicClient): Promise<boolean> =>
   isContractDeployed(publicClient, CREATEX_ADDRESS);
@@ -137,7 +173,7 @@ export type DeployInboxDeterministicParams = {
   deployer: Address;
   /** Inbox chain id to store; pass `0n` to let the contract use `block.chainid`. */
   chainId: bigint;
-  /** Inbox compiled artifact ({ abi, bytecode }). Bytecode must be constructor-arg-free. */
+  /** Inbox compiled artifact ({ abi, bytecode }). Constructor args are appended at deploy time. */
   artifact: InboxArtifact;
   /** Salt label from deployConfig (`inboxSalt.label`). Required — no code default. */
   saltLabel: string;
@@ -150,6 +186,12 @@ export type DeployInboxDeterministicParams = {
    * {FeeManager} address for Inbox.init (required on every chain).
    */
   feeManager: Address;
+  /** `deployConfig.requestIdVersion`. Passed to the 5-arg {Inbox.init}. */
+  requestIdVersion: number;
+  /** `deployConfig.deployedInbox`. Absent on the first deploy this config records. */
+  deployedInbox?: DeployedInboxVersion | null;
+  /** This chain's previous inbox (`deployConfig.chains[id].inbox`), if any. */
+  previousInbox?: Address;
 };
 
 export type DeployInboxDeterministicResult = {
@@ -216,7 +258,8 @@ export const deployCreate3Deterministic = async (
 
 /**
  * Deterministically deploy the Inbox via CreateX `deployCreate3AndInit`, calling
- * {Inbox.init}(deployer, chainId) atomically in the same transaction.
+ * {Inbox.init}(deployer, chainId, reEncode, feeManager) atomically in the same transaction.
+ * The request-id version is a constructor argument appended to the creation bytecode.
  *
  * Network discipline: precomputes the address and checks for existing code first; simulates the
  * deploy via `eth_call` before sending; sends exactly one transaction (or none if already deployed).
@@ -226,8 +269,19 @@ export const deployCreate3Deterministic = async (
 export const deployInboxDeterministic = async (
   params: DeployInboxDeterministicParams
 ): Promise<DeployInboxDeterministicResult> => {
-  const { publicClient, walletClient, deployer, chainId, artifact, saltLabel, mpcAbiReEncode, feeManager } =
-    params;
+  const {
+    publicClient,
+    walletClient,
+    deployer,
+    chainId,
+    artifact,
+    saltLabel,
+    mpcAbiReEncode,
+    feeManager,
+    requestIdVersion,
+    deployedInbox,
+    previousInbox,
+  } = params;
 
   if (!(await isCreateXAvailable(publicClient))) {
     throw new Error(
@@ -248,10 +302,33 @@ export const deployInboxDeterministic = async (
   const salt = buildInboxSalt(deployer, saltLabel);
   const predictedAddress = await precomputeCreate3Address(publicClient, deployer, salt);
 
+  assertRequestIdVersionBump({
+    nextVersion: requestIdVersion,
+    nextSaltLabel: saltLabel,
+    deployed: deployedInbox ?? null,
+  });
+  if (previousInbox && getAddress(previousInbox) !== predictedAddress) {
+    const previousVersion = await readRequestIdVersion(publicClient, previousInbox);
+    if (previousVersion !== null && previousVersion === requestIdVersion) {
+      throw new Error(
+        `Inbox ${previousInbox} on this chain already uses request id version ${previousVersion}. ` +
+          `The new address ${predictedAddress} would reissue its ids. Bump deployConfig.requestIdVersion.`
+      );
+    }
+  }
+
   if (await isContractDeployed(publicClient, predictedAddress)) {
+    const onChain = await readRequestIdVersion(publicClient, predictedAddress);
+    if (onChain !== requestIdVersion) {
+      throw new Error(
+        `Inbox ${predictedAddress} is already deployed with request id version ${onChain}. ` +
+          `deployConfig.requestIdVersion is ${requestIdVersion}. Pick a new inboxSalt.label.`
+      );
+    }
     return { address: predictedAddress, predictedAddress, alreadyDeployed: true };
   }
 
+  const creationBytecode = inboxCreationBytecode(artifact.bytecode, requestIdVersion);
   const initData = encodeFunctionData({
     abi: artifact.abi,
     functionName: "init",
@@ -269,7 +346,7 @@ export const deployInboxDeterministic = async (
     address: CREATEX_ADDRESS,
     abi: CREATEX_ABI,
     functionName: "deployCreate3AndInit",
-    args: [salt, artifact.bytecode, initData, { constructorAmount: 0n, initCallAmount: 0n }],
+    args: [salt, creationBytecode, initData, { constructorAmount: 0n, initCallAmount: 0n }],
   });
 
   const simulated = getAddress(result as Address);

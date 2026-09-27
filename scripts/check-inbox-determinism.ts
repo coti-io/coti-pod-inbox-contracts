@@ -5,11 +5,22 @@ import {
   computeGuardedSalt,
   CREATEX_ADDRESS,
   CREATEX_ABI,
+  inboxCreationBytecode,
   isContractDeployed,
   isCreateXAvailable,
   precomputeCreate3Address,
+  readRequestIdVersion,
 } from "./createx.js";
-import { getViemClients, readDeployConfig, readInboxArtifact, resolveDeployerAddress } from "./deploy-utils.js";
+import { assertRequestIdVersionBump } from "./request-id-version.js";
+import {
+  deployedInboxFromConfig,
+  getViemClients,
+  previousInboxFromConfig,
+  readDeployConfig,
+  readInboxArtifact,
+  requestIdVersionFromConfig,
+  resolveDeployerAddress,
+} from "./deploy-utils.js";
 
 /**
  * Read-only determinism check for the CreateX-deployed Inbox.
@@ -77,6 +88,8 @@ const main = async () => {
   );
 
   const deployer = await resolveDeployerAddress(walletClient);
+  const deployConfig = await readDeployConfig();
+  const requestIdVersion = requestIdVersionFromConfig(deployConfig);
   const saltLabel = process.env.INBOX_SALT_LABEL?.trim();
   if (!saltLabel) {
     throw new Error(
@@ -93,6 +106,22 @@ const main = async () => {
   console.log(`[check-determinism] salt=${salt}`);
   console.log(`[check-determinism] guardedSalt=${guardedSalt}`);
   console.log(`[check-determinism] predicted Inbox address=${predicted}`);
+  console.log(`[check-determinism] requestIdVersion=${requestIdVersion}`);
+  assertRequestIdVersionBump({
+    nextVersion: requestIdVersion,
+    nextSaltLabel: saltLabel,
+    deployed: deployedInboxFromConfig(deployConfig),
+  });
+  const previousInbox = previousInboxFromConfig(deployConfig, chainId);
+  if (previousInbox && getAddress(previousInbox) !== predicted) {
+    const previousVersion = await readRequestIdVersion(publicClient, previousInbox);
+    if (previousVersion !== null && previousVersion === requestIdVersion) {
+      throw new Error(
+        `[check-determinism] ${previousInbox} already uses request id version ${previousVersion}. ` +
+          "Bump deployConfig.requestIdVersion."
+      );
+    }
+  }
 
   const createxPresent = await isCreateXAvailable(publicClient);
   console.log(`[check-determinism] CreateX present at ${CREATEX_ADDRESS}: ${createxPresent}`);
@@ -105,7 +134,14 @@ const main = async () => {
     return;
   }
   if (already) {
-    console.log("[check-determinism] Inbox already deployed; nothing to simulate (no tx sent).");
+    const onChain = await readRequestIdVersion(publicClient, predicted);
+    if (onChain !== requestIdVersion) {
+      throw new Error(
+        `[check-determinism] Inbox ${predicted} is deployed at version ${onChain}, ` +
+          `deployConfig.requestIdVersion is ${requestIdVersion}. Pick a new salt.`
+      );
+    }
+    console.log("[check-determinism] Inbox already deployed at this version; nothing to simulate (no tx sent).");
     return;
   }
 
@@ -117,6 +153,7 @@ const main = async () => {
   console.log(`[check-determinism] mpcAbiReEncode=${mpcAbiReEncode}`);
 
   const artifact = await readInboxArtifact();
+  const creationBytecode = inboxCreationBytecode(artifact.bytecode, requestIdVersion);
   const initData = encodeFunctionData({
     abi: artifact.abi,
     functionName: "init",
@@ -128,7 +165,7 @@ const main = async () => {
     address: CREATEX_ADDRESS,
     abi: CREATEX_ABI,
     functionName: "deployCreate3AndInit",
-    args: [salt, artifact.bytecode, initData, { constructorAmount: 0n, initCallAmount: 0n }],
+    args: [salt, creationBytecode, initData, { constructorAmount: 0n, initCallAmount: 0n }],
   });
 
   const simulated = getAddress(result as `0x${string}`);

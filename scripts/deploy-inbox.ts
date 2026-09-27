@@ -13,6 +13,10 @@ import {
   getViemClients,
   isTestnetSepoliaCotiPairChain,
   readDeployConfig,
+  rememberDeployedInbox,
+  requestIdVersionFromConfig,
+  deployedInboxFromConfig,
+  previousInboxFromConfig,
   requireSaltLabel,
   requireEnv,
   resolveDeployerAddress,
@@ -45,11 +49,15 @@ const main = async () => {
     envKey: "INBOX_SALT_LABEL",
     configPath: "deployConfig.inboxSalt.label",
   });
+  const requestIdVersion = requestIdVersionFromConfig(deployConfig);
   const { inbox, predictedAddress, alreadyDeployed, txHash, feeManager } = await deployDeterministicInbox({
     viem,
     publicClient,
     walletClient,
     saltLabel,
+    requestIdVersion,
+    deployedInbox: deployedInboxFromConfig(deployConfig),
+    previousInbox: previousInboxFromConfig(deployConfig, chainId),
     deployReEncode: false,
     reEncodeSaltLabel: undefined,
     feeManagerSaltLabel: requireSaltLabel({
@@ -141,6 +149,7 @@ const main = async () => {
   });
 
   existingChainConfig.inbox = inbox.address;
+  rememberDeployedInbox(deployConfig, saltLabel, requestIdVersion);
   existingChainConfig.feeManager = feeManager;
   existingChainConfig.priceOracle = priceOracleAddress;
   await fs.writeFile(deployConfigPath, `${JSON.stringify(deployConfig, null, 2)}\n`, "utf8");

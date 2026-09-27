@@ -8,11 +8,15 @@ import {
   configureTestnetInboxMinFees,
   deployAndWireTestnetPriceOracle,
   deployDeterministicInbox,
+  deployedInboxFromConfig,
   ensureMinerRegistered,
   getChainConfig,
   getViemClients,
   podConfigureKeepInbox,
+  previousInboxFromConfig,
   readDeployConfig,
+  rememberDeployedInbox,
+  requestIdVersionFromConfig,
   requireSaltLabel,
   requireEnv,
 } from "./deploy-utils.js";
@@ -68,6 +72,8 @@ const main = async () => {
     envKey: "MPC_ABI_CODEC_SALT_LABEL",
     configPath: "deployConfig.mpcAbiCodecSalt.label",
   });
+  const requestIdVersion = requestIdVersionFromConfig(deployConfigEarly);
+  const deployedInbox = deployedInboxFromConfig(deployConfigEarly);
   const feeManagerSaltLabel = requireSaltLabel({
     fromConfig: (deployConfigEarly as any).feeManagerSalt?.label,
     envKey: "FEE_MANAGER_SALT_LABEL",
@@ -110,6 +116,9 @@ const main = async () => {
     publicClient: sourcePublicClient,
     walletClient: sourceWalletClient,
     saltLabel: inboxSaltLabel,
+    requestIdVersion,
+    deployedInbox,
+    previousInbox: previousInboxFromConfig(deployConfigEarly, sourceChainId),
     feeManagerSaltLabel,
   });
   const sourceInbox = sourceInboxDeploy.inbox;
@@ -165,6 +174,9 @@ const main = async () => {
     publicClient: cotiPublicClient,
     walletClient: cotiWalletClient,
     saltLabel: inboxSaltLabel,
+    requestIdVersion,
+    deployedInbox,
+    previousInbox: previousInboxFromConfig(deployConfigEarly, cotiChainIdNumber),
     deployReEncode: true,
     reEncodeSaltLabel: mpcAbiCodecSaltLabel,
     feeManagerSaltLabel,
@@ -306,17 +318,18 @@ const main = async () => {
   cotiChainConfig.feeManager = cotiInboxDeploy.feeManager;
   cotiChainConfig.cotiExecutor = cotiExecutor.address;
   cotiChainConfig.priceOracle = cotiPriceOracle.address;
+  rememberDeployedInbox(deployConfig, inboxSaltLabel, requestIdVersion);
   await fs.writeFile(deployConfigPath, `${JSON.stringify(deployConfig, null, 2)}\n`, "utf8");
   console.log("[deploy-full-testnet] Updated deployConfig.json");
 
-  await verifyContract(SOURCE_NETWORK, "Inbox", sourceInbox.address, []);
+  await verifyContract(SOURCE_NETWORK, "Inbox", sourceInbox.address, [String(requestIdVersion)]);
   await verifyContract(
     SOURCE_NETWORK,
     "PriceOracle",
     sourcePriceOracle.address,
     [sourceWalletClient.account.address]
   );
-  await verifyContract(COTI_NETWORK, "Inbox", cotiInbox.address, []);
+  await verifyContract(COTI_NETWORK, "Inbox", cotiInbox.address, [String(requestIdVersion)]);
   await verifyContract(
     COTI_NETWORK,
     "PriceOracle",

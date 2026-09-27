@@ -59,7 +59,7 @@ For full-stack work (inbox + dApps + E2E tests), open the **pod-ecosystem-integr
 
 ## Deploy / init
 
-Inbox creation bytecode is chain-identical: the constructor sets a placeholder `Ownable(address(1))` owner and takes no arguments so CREATE3 addresses stay stable. Compile target is **Paris** (no PUSH0). Production deploys **must** use CreateX `deployCreate3AndInit` (or an equivalent atomic path) so `{init}` runs in the same transaction as creation—there is no safe split deploy-then-init window. One-shot init is `{InboxBase._initialized}` plus constructor `{_initDeployer}` (not OZ `{Initializable}`). Deploy helpers assert `owner() != address(1)` after init.
+Inbox creation bytecode is chain-identical when every chain passes the same `requestIdVersion` constructor argument (the placeholder `Ownable(address(1))` owner is still set in the constructor). The deploy script reads `deployConfig.requestIdVersion` and refuses a new `inboxSalt.label` that reuses the previous version. Compile target is **Paris** (no PUSH0). Production deploys **must** use CreateX `deployCreate3AndInit` (or an equivalent atomic path) so `{init}` runs in the same transaction as creation. There is no safe split deploy-then-init window. One-shot init is `{InboxBase._initialized}` plus constructor `{_initDeployer}` (not OZ `{Initializable}`). Deploy helpers assert `owner() != address(1)` after init.
 
 ## Networks
 

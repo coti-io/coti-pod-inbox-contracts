@@ -88,4 +88,27 @@ describe("request id Inbox generation", { concurrency: false, timeout: 600_000 }
       /RequestIdVersionMismatch/
     );
   });
+
+  it("constructor embeds the version the deploy script passes", async () => {
+    const { viem } = await network.connect({ network: "hardhat" });
+    const publicClient = await viem.getPublicClient();
+    const [wallet] = await viem.getWalletClients();
+    const client = { public: publicClient, wallet };
+
+    const inbox = await viem.deployContract("Inbox", [7], { client });
+    assert.equal(await inbox.read.REQUEST_ID_VERSION(), 7);
+    const id = (await inbox.read.getRequestId([SOURCE_CHAIN_ID, TARGET_CHAIN_ID, 3n])) as `0x${string}`;
+    assert.equal(id, packRequestId(SOURCE_CHAIN_ID, TARGET_CHAIN_ID, 3n, 7n));
+  });
+
+  it("rejects request id version 0", async () => {
+    const { viem } = await network.connect({ network: "hardhat" });
+    const publicClient = await viem.getPublicClient();
+    const [wallet] = await viem.getWalletClients();
+
+    await assert.rejects(
+      () => viem.deployContract("Inbox", [0], { client: { public: publicClient, wallet } }),
+      /RequestIdVersionZero/
+    );
+  });
 });

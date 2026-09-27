@@ -63,13 +63,20 @@ contract InboxBase is IInbox, FeeManagerStubBase {
     error NonceTooLarge();
     /// @notice Mined request id carries a different Inbox generation than this deployment.
     error RequestIdVersionMismatch(uint8 got, uint8 expected);
+    /// @notice Constructor was passed request-id version 0. That byte is the pre-version layout.
+    error RequestIdVersionZero();
     error MpcAbiReEncodeRequired();
     /// @notice Circuit breaker: outbound sends / inbound processing are paused.
     error MessageProcessingPaused();
 
-    /// @notice Generation byte embedded in every request id from this Inbox.
-    /// @dev A redeployed Inbox with a bumped version cannot re-issue ids from a prior deployment.
-    uint8 public constant REQUEST_ID_VERSION = 1;
+    /// @notice Generation byte embedded in every request id from this Inbox. Set in the constructor.
+    /// @dev The deploy script passes it and refuses a new salt that reuses the previous deployment's value.
+    uint8 public immutable REQUEST_ID_VERSION;
+
+    constructor(uint8 requestIdVersion_) {
+        if (requestIdVersion_ == 0) revert RequestIdVersionZero();
+        REQUEST_ID_VERSION = requestIdVersion_;
+    }
     /// @dev Nonce width after reserving 8 bits for {REQUEST_ID_VERSION} in the low 128-bit half.
     uint256 private constant _REQUEST_ID_NONCE_MASK = (uint256(1) << 120) - 1;
     /// @notice Storage-free re-encode helper; Inbox DELEGATECALLs it (COTI). Zero on non-MPC chains.
@@ -418,7 +425,7 @@ contract InboxBase is IInbox, FeeManagerStubBase {
     /// @inheritdoc IInbox
     function getRequestId(uint256 sourceChainId, uint256 targetChainId, uint256 nonce)
         external
-        pure
+        view
         returns (bytes32)
     {
         return _packRequestId(sourceChainId, targetChainId, nonce);
@@ -673,11 +680,11 @@ contract InboxBase is IInbox, FeeManagerStubBase {
     }
 
     /// @dev Packs source chain id (64 bits), target chain id (64 bits), Inbox generation (8 bits),
-    /// and nonce (120 bits) into a `bytes32` request id. The generation byte ensures a redeployed
-    /// Inbox cannot re-issue ids from a prior deployment on the same lane.
+    /// and nonce (120 bits) into a `bytes32` request id. The generation byte is {REQUEST_ID_VERSION},
+    /// set in the constructor. A redeploy passes a new one so it cannot re-issue ids from the previous deployment.
     function _packRequestId(uint256 sourceChainId, uint256 targetChainId, uint256 nonce)
         internal
-        pure
+        view
         returns (bytes32)
     {
         if (sourceChainId > type(uint64).max) revert SourceChainIdTooLarge();
@@ -702,11 +709,10 @@ contract InboxBase is IInbox, FeeManagerStubBase {
     }
 
     /// @dev Reverts unless the id was minted by this Inbox generation.
-    function _requireRequestIdVersion(bytes32 requestId) internal pure {
+    function _requireRequestIdVersion(bytes32 requestId) internal view {
+        uint8 expected = REQUEST_ID_VERSION;
         uint8 got = uint8(uint256(requestId) >> 120);
-        if (got != REQUEST_ID_VERSION) {
-            revert RequestIdVersionMismatch(got, REQUEST_ID_VERSION);
-        }
+        if (got != expected) revert RequestIdVersionMismatch(got, expected);
     }
 
     /// @dev Non-reverting encode wrapper for inbound execution.

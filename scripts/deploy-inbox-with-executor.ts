@@ -1,15 +1,23 @@
+import fs from "node:fs/promises";
+import path from "node:path";
 import { network } from "hardhat";
 import {
   appendDeploymentLog,
   asAddress,
   deployDeterministicInbox,
+  deployedInboxFromConfig,
   ensureMinerRegistered,
   getChainConfig,
   getViemClients,
+  previousInboxFromConfig,
   readDeployConfig,
+  rememberDeployedInbox,
+  requestIdVersionFromConfig,
   requireSaltLabel,
   requireEnv,
 } from "./deploy-utils.js";
+
+const deployConfigPath = path.resolve(process.cwd(), "deployConfig.json");
 
 const main = async () => {
   console.log("[deploy-inbox-with-executor] Connecting to network from CLI");
@@ -39,11 +47,15 @@ const main = async () => {
     envKey: "INBOX_SALT_LABEL",
     configPath: "deployConfig.inboxSalt.label",
   });
+  const requestIdVersion = requestIdVersionFromConfig(deployConfig);
   const { inbox, predictedAddress, alreadyDeployed, txHash, feeManager } = await deployDeterministicInbox({
     viem,
     publicClient,
     walletClient,
     saltLabel,
+    requestIdVersion,
+    deployedInbox: deployedInboxFromConfig(deployConfig),
+    previousInbox: previousInboxFromConfig(deployConfig, chainId),
     deployReEncode: true,
     reEncodeSaltLabel: requireSaltLabel({ fromConfig: deployConfig.mpcAbiCodecSalt?.label, envKey: "MPC_ABI_CODEC_SALT_LABEL", configPath: "deployConfig.mpcAbiCodecSalt.label" }),
     feeManagerSaltLabel: requireSaltLabel({
@@ -76,6 +88,10 @@ const main = async () => {
       : "[deploy-inbox-with-executor] Miner already registered"
   );
 
+  rememberDeployedInbox(deployConfig, saltLabel, requestIdVersion);
+  existingChainConfig.inbox = inbox.address;
+  await fs.writeFile(deployConfigPath, `${JSON.stringify(deployConfig, null, 2)}\n`, "utf8");
+  console.log("[deploy-inbox-with-executor] Updated deployConfig.json");
   console.log("[deploy-inbox-with-executor] Writing deployment log entries");
   await appendDeploymentLog({
     contract: "Inbox",
