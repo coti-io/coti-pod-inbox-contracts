@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { network } from "hardhat";
 import { deployTestInbox, mpcAbiReEncodeOf, feeManagerOf } from "../scripts/deploy-test-inbox.js";
+import { FEE_CONFIG_SEPOLIA_SIDE } from "../scripts/deploy-utils.js";
 
 const FEE = {
   constantFee: 1n,
@@ -61,5 +62,33 @@ describe("Variable fee floor vs maxExecutionGas", { concurrency: false, timeout:
       gasPriceDiv: 1n,
     };
     await inbox.write.updateMinFeeConfigs([{ ...ok }, { ...FEE }], { account: deployer });
+  });
+
+  it("rejects variable fee when expectedMinFee(maxMethodCallBytes) exceeds maxExecutionGas", { timeout: 600_000 }, async () => {
+    const { viem } = await network.connect({ network: "hardhat" });
+    const publicClient = await viem.getPublicClient();
+    const [wallet] = await viem.getWalletClients();
+    const deployer = wallet.account.address as `0x${string}`;
+    const inbox = await deployTestInbox(viem, { client: { public: publicClient, wallet } });
+    await inbox.write.init([deployer, 1000n, mpcAbiReEncodeOf(inbox), feeManagerOf(inbox)], { account: deployer });
+    // Pre-fix ship template: floor(0) = 457_200 fits, floor(8192) = (8192*800 + 100_000 + 256*800) * 1.5 = 10_287_600.
+    const oldTemplate = { ...FEE_CONFIG_SEPOLIA_SIDE, maxMethodCallBytes: 8192n };
+    await assert.rejects(
+      () => inbox.write.updateMinFeeConfigs([{ ...FEE }, { ...oldTemplate }], { account: deployer }),
+      /FeeConfigInvalid/
+    );
+  });
+
+  it("accepts the shipped variable template on both legs", { timeout: 600_000 }, async () => {
+    const { viem } = await network.connect({ network: "hardhat" });
+    const publicClient = await viem.getPublicClient();
+    const [wallet] = await viem.getWalletClients();
+    const deployer = wallet.account.address as `0x${string}`;
+    const inbox = await deployTestInbox(viem, { client: { public: publicClient, wallet } });
+    await inbox.write.init([deployer, 1000n, mpcAbiReEncodeOf(inbox), feeManagerOf(inbox)], { account: deployer });
+    // floor(3584) = (3584*800 + 100_000 + 256*800) * 1.5 = 4_758_000 <= 5_000_000
+    await inbox.write.updateMinFeeConfigs([{ ...FEE_CONFIG_SEPOLIA_SIDE }, { ...FEE_CONFIG_SEPOLIA_SIDE }], {
+      account: deployer,
+    });
   });
 });

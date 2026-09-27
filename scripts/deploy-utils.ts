@@ -278,6 +278,14 @@ export const MAX_ERROR_RETURN_DATA_BYTES = 256n;
 export const DEFAULT_MAX_METHOD_CALL_BYTES = 8192n;
 
 /**
+ * Payload cap for variable-fee templates. `FeeManager` requires
+ * `expectedMinFee(maxMethodCallBytes) <= maxExecutionGas`; with 800 gas/byte, 256 error bytes,
+ * 100k callback and 1.5x buffer the 5M cap allows ~3,785 bytes. 3,584 leaves ~240k headroom.
+ * Only COTI → EVM payloads hit this cap (COTI send checks remote; EVM mine checks local).
+ */
+export const VARIABLE_FEE_MAX_METHOD_CALL_BYTES = 3584n;
+
+/**
  * Measured ingest storage cost (gas per payload-weight byte).
  * Same floor as variable-fee deploy `gasPerByte` (measured ingest ~690+ with margin).
  */
@@ -392,7 +400,7 @@ export const FEE_CONFIG_SEPOLIA_SIDE = {
   callbackExecutionGas: 100_000n,
   errorLength: MAX_ERROR_RETURN_DATA_BYTES,
   bufferRatioX10000: 5000n,
-  maxMethodCallBytes: DEFAULT_MAX_METHOD_CALL_BYTES,
+  maxMethodCallBytes: VARIABLE_FEE_MAX_METHOD_CALL_BYTES,
   maxExecutionGas: 5_000_000n,
   gasPriceMul: 1n,
   gasPriceDiv: 1n,

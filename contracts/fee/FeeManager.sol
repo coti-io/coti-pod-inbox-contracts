@@ -280,9 +280,12 @@ contract FeeManager {
         ) {
             revert FeeConfigInvalid(feeConfig);
         }
-        // Variable templates must leave headroom under maxExecutionGas for a zero-byte return-leg floor
-        // (same class of hole as constantFee >= maxExecutionGas).
-        if (feeConfig.constantFee == 0 && expectedMinFee(0, feeConfig) >= feeConfig.maxExecutionGas) {
+        // A variable template can price the forward leg (COTI inbox remote), so the floor at the largest
+        // allowed payload must fit under maxExecutionGas.
+        if (
+            feeConfig.constantFee == 0
+                && expectedMinFee(feeConfig.maxMethodCallBytes, feeConfig) > feeConfig.maxExecutionGas
+        ) {
             revert FeeConfigInvalid(feeConfig);
         }
     }

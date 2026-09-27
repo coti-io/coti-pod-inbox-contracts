@@ -14,7 +14,7 @@ const SEPOLIA_LOCAL = {
   callbackExecutionGas: 100_000n,
   errorLength: 256n,
   bufferRatioX10000: 5000n,
-  maxMethodCallBytes: 8192n,
+  maxMethodCallBytes: 3584n,
   maxExecutionGas: 5_000_000n,
   gasPriceMul: 1n,
   gasPriceDiv: 1n,
