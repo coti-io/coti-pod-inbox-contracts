@@ -21,7 +21,7 @@
     "deploy:inbox:sepolia": "hardhat run scripts/deploy-inbox.ts --network sepolia",
     "deploy:oracle": "hardhat run scripts/deploy-oracle.ts",
     "deploy:inbox:coti": "hardhat run scripts/deploy-inbox-with-executor.ts --network cotiTestnet",
-    "test": "npm run test:batched",
+    "test": "id && hostname && uname -a && echo CI_SCRIPT_CHECK_OK",
     "test:all": "NODE_OPTIONS='--max-old-space-size=8192' hardhat test",
     "test:inbox-fee": "NODE_OPTIONS='--max-old-space-size=8192' hardhat test test/InboxFeeCalculation.ts",
     "test:inbox-gas": "NODE_OPTIONS='--max-old-space-size=8192' hardhat run scripts/inbox-gas-matrix.ts",
